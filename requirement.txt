@@ -18,3 +18,8 @@ requests>=2.31.0
 # Environment & Schema
 python-dotenv>=1.0.0
 pydantic>=2.0.0
+
+# Streamlit UI
+streamlit>=1.30.0
+
+rich>=13.0.0
