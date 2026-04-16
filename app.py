@@ -2,6 +2,7 @@ import os
 import re
 import streamlit as st
 from Agents import build_search_agent, build_reader_agent, writer_chain, critics_chain
+from pipeline import extract_score, extract_status
 
 # ──────────────────────────────────────────────
 # Page Config & Custom CSS
@@ -133,6 +134,7 @@ st.markdown("")
 if run_btn and topic.strip():
 
     state = {}
+    state["score_history"] = []  # Track critic scores across all rounds
 
     # ── STEP 1: Search Agent ──
     with st.status("🔍 **Step 1** — Search Agent is finding sources...", expanded=True) as status:
@@ -184,12 +186,24 @@ if run_btn and topic.strip():
         })
         status.update(label="✅ **Step 4** — Review complete!", state="complete", expanded=False)
 
-    with st.expander("📝 Critic Feedback", expanded=False):
+    # Record initial score
+    state["score_history"].append({
+        "round": "Initial Draft",
+        "score": extract_score(state["feedback"]),
+        "status": extract_status(state["feedback"])
+    })
+
+    with st.expander("📝 Critic Feedback — Initial Draft", expanded=False):
         st.markdown(state["feedback"])
 
-    # ── STEP 5: Refinement (if needed) ──
-    if "NEEDS REVISION" in state["feedback"]:
-        with st.status("🔄 **Step 5** — Refining report based on critic feedback...", expanded=True) as status:
+    # ── STEP 5: Refinement ──
+    MAX_REVISIONS = 3
+    state["refinement_count"] = 0
+    for revision_round in range(1, MAX_REVISIONS + 1):
+        if "NEEDS REVISION" not in state["feedback"]:
+            break
+            
+        with st.status(f"🔄 **Step 5** (Round {revision_round}/{MAX_REVISIONS}) — Refining report based on critic feedback...", expanded=True) as status:
             # Targeted search
             refined_search_agent = build_search_agent()
             refinement_data = refined_search_agent.invoke({
@@ -200,7 +214,7 @@ if run_btn and topic.strip():
                 )]
             })
 
-            # Rewrite
+            # Rewrite (replace targeted data instead of appending to save context window)
             state["report"] = writer_chain.invoke({
                 "topic": topic,
                 "research": f"{state['search_results']}\n{state['scraped_content']}\n{refinement_data['messages'][-1].content}"
@@ -211,10 +225,20 @@ if run_btn and topic.strip():
                 "topic": topic,
                 "report": state["report"]
             })
-            status.update(label="✅ **Step 5** — Refinement complete!", state="complete", expanded=False)
+            state["refinement_count"] = revision_round
+            # Record score for this revision
+            state["score_history"].append({
+                "round": f"Revision {revision_round}",
+                "score": extract_score(state["feedback"]),
+                "status": extract_status(state["feedback"])
+            })
+            status.update(label=f"✅ **Step 5** (Round {revision_round}/{MAX_REVISIONS}) — Refinement complete!", state="complete", expanded=False)
 
-        with st.expander("📝 Final Critic Feedback", expanded=False):
+        with st.expander(f"📝 Critic Feedback (Revision {revision_round})", expanded=False):
             st.markdown(state["feedback"])
+
+    if state.get("refinement_count", 0) == MAX_REVISIONS and "NEEDS REVISION" in state["feedback"]:
+        st.warning("⚠️ Maximum revisions reached. Using the best available report.")
 
     # ──────────────────────────────────────────
     # Final Report Display
@@ -223,20 +247,40 @@ if run_btn and topic.strip():
     st.markdown('<span class="step-badge">FINAL REPORT</span>', unsafe_allow_html=True)
     st.markdown("")
 
+    # ── Score Progression ──
+    history = state.get("score_history", [])
+    if len(history) > 1:
+        st.markdown("##### 📈 Critic Score Progression")
+        prog_cols = st.columns(len(history))
+        for i, entry in enumerate(history):
+            with prog_cols[i]:
+                # Compute delta vs previous round
+                if i == 0:
+                    delta_str = None
+                else:
+                    try:
+                        prev = int(history[i-1]["score"].split("/")[0])
+                        curr = int(entry["score"].split("/")[0])
+                        delta_val = curr - prev
+                        delta_str = f"{'+' if delta_val >= 0 else ''}{delta_val} pts"
+                    except Exception:
+                        delta_str = None
+                status_icon = "✅" if entry["status"] == "APPROVED" else "🔄"
+                st.metric(
+                    label=f"{status_icon} {entry['round']}",
+                    value=entry["score"],
+                    delta=delta_str
+                )
+        st.markdown("")
+
     # Metrics row
     col1, col2, col3 = st.columns(3)
     word_count = len(state["report"].split())
-    # Try to extract score from feedback
-    score = "N/A"
-    import re as _re
-    score_match = _re.search(r'\*?\*?Score\*?\*?:\s*(\d+/10)', state["feedback"])
-    if score_match:
-        score = score_match.group(1)
-    revised = "Yes" if "NEEDS REVISION" in state.get("feedback", "") else "No"
+    final_score = history[-1]["score"] if history else "N/A"
 
     col1.metric("📊 Word Count", f"{word_count:,}")
-    col2.metric("⭐ Critic Score", score)
-    col3.metric("🔄 Was Refined?", "Yes" if "Step 5" in str(st.session_state) else ("Yes" if "NEEDS REVISION" in state.get("feedback", "") else "No"))
+    col2.metric("⭐ Final Score", final_score)
+    col3.metric("🔄 Refinements", str(state.get("refinement_count", 0)))
 
     st.markdown("")
 
