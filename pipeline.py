@@ -62,6 +62,7 @@ def run_research_pipeline(topic: str) -> dict:
 
     # --- STEP 4: Initial Critique ---
     state['feedback'] = critics_chain.invoke({"topic": topic, "report": state['report']})
+    print(state['feedback'])
 
     # --- NEW: STEP 5: THE REFINEMENT LOOP ---
     if "NEEDS REVISION" in state['feedback']:

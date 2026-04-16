@@ -6,6 +6,7 @@ from bs4 import BeautifulSoup
 from tavily import TavilyClient
 from rich import print
 from typing import List, Dict
+import string
 
 @tool
 def web_search(query: str, search_depth: str = "advanced") -> List[Dict]:
@@ -36,6 +37,24 @@ def web_search(query: str, search_depth: str = "advanced") -> List[Dict]:
     ]
 
 
+import string
+import requests
+from bs4 import BeautifulSoup
+from langchain.tools import tool
+from typing import List
+
+def clean_text(text: str) -> str:
+    """
+    Removes non-printable characters (binary junk) that often 
+    cause API connections to drop or disconnect.
+    """
+    # Keep only standard printable characters
+    printable = set(string.printable)
+    cleaned = ''.join(filter(lambda x: x in printable, text))
+    
+    # Remove excessive newlines to keep payload slim
+    return " ".join(cleaned.split())
+
 @tool
 def scrape_multiple_urls(urls: List[str]) -> str:
     """
@@ -49,33 +68,43 @@ def scrape_multiple_urls(urls: List[str]) -> str:
     combined_content = []
 
     for url in urls:
+        # Skip PDFs for now as BeautifulSoup cannot parse binary PDF data
+        if url.lower().endswith(".pdf"):
+            combined_content.append(f"--- SOURCE: {url} ---\n[SKIPPED] This is a PDF. Use snippets instead.")
+            continue
+
         try:
             response = requests.get(url, headers=headers, timeout=15)
-           # FIX 1: Catch 403 blocks before they crash the agent
+            
+            # Catch 403 blocks
             if response.status_code == 403:
-                return f"ACCESS DENIED (403): {url} blocks scrapers. Agent, find a different source."
+                combined_content.append(f"--- SOURCE: {url} ---\nACCESS DENIED (403).")
+                continue
 
             response.raise_for_status()
-            
-            # FIX 2: Solve the encoding error (bytes 0x81...)
             response.encoding = response.apparent_encoding
             
-            # If the text is empty or garbled, use UnicodeDammit (built into BS4)
             soup = BeautifulSoup(response.text, 'lxml')
             
+            # Remove boilerplate
             for element in soup(["script", "style", "nav", "footer", "header", "aside"]):
                 element.decompose()
 
             content_area = soup.find('article') or soup.find('main') or soup
             paragraphs = content_area.find_all('p')
-            article_text = "\n".join([p.get_text().strip() for p in paragraphs if len(p.get_text()) > 20])
             
-            # Keep only the first 2500 characters per source to save tokens
-            combined_content.append(f"--- SOURCE: {url} ---\n{article_text[:2500]}")
+            # Extract and clean text
+            raw_text = "\n".join([p.get_text().strip() for p in paragraphs if len(p.get_text()) > 20])
+            
+            # CRITICAL FIX: Clean the binary bytes before sending to LLM
+            safe_text = clean_text(raw_text[:2500])
+            
+            combined_content.append(f"--- SOURCE: {url} ---\n{safe_text}")
             
         except Exception as e:
             combined_content.append(f"--- SOURCE: {url} ---\nERROR: Could not scrape ({str(e)})")
 
+    # Combine and return
     return "\n\n".join(combined_content)
 
 
