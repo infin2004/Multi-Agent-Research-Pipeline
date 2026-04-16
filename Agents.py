@@ -9,8 +9,9 @@ from tools import scrape_multiple_urls,web_search
 
 # define llm model
 # model="gemini-3.1-flash-lite-preview"
-llm=init_chat_model(model="mistral-small",
-                    model_provider="mistralai",
+# "mistral-small"
+llm=init_chat_model(model="gemini-3.1-flash-lite-preview",
+                    model_provider="google-genai",
                     temperature=0,
                     timeout=300, # Increase to 5 minutes
                     max_retries=3  )
