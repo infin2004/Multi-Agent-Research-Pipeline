@@ -22,7 +22,7 @@ flowchart LR
 | 2 | **Reader Agent** | Uses BeautifulSoup to deep-scrape the top 3 URLs returned by the search agent, handling blocks and formatting. |
 | 3 | **Writer Chain** | A prompt-engineered LLM chain that synthesizes the raw, scraped data into a structured executive markdown report with strict citations. |
 | 4 | **Critic Chain** | A harsh, detail-oriented peer reviewer that grades the report against criteria like factual accuracy, depth, and citation integrity. |
-| 5 | **Refinement Loop** | If the Critic flags the report as `NEEDS REVISION`, a targeted search is dynamically launched to gather any missing nuances, and the report is subsequently rewritten. |
+| 5 | **Refinement Loop** | If the Critic flags the report as `NEEDS REVISION`, a targeted search is launched to gather missing nuances. The report is rewritten and re-evaluated (loops up to 3 times, with visual score progression tracking). |
 
 ---
 
@@ -182,7 +182,7 @@ Market demand for cost-effective launches will favor New Glenn in the near term,
 |-----------|---------|
 | **No PDF support** | The scraper skips PDF URLs. Many authoritative research sources are PDFs. |
 | **Character truncation** | Scraped content is truncated at 2,500 chars per source; search results at 3,000 chars. Long-form content loses information. |
-| **Single refinement pass** | If the critic flags `NEEDS REVISION`, only one refinement cycle runs. The report may still have gaps. |
+| **Hardcoded refinement limit** | The refinement loop tries up to 3 times before gracefully exiting to protect the LLM context window. This cap is not yet configurable in the UI settings. |
 | **No caching** | Repeated runs on similar topics re-hit the Tavily API and re-scrape URLs, consuming API credits. |
 | **Hardcoded LLM** | The model is hardcoded in `Agents.py`. There is no automatic fallback if the API is down. |
 | **No rate limiting on scraping** | Rapid HTTP requests may trigger anti-bot protections on some websites. |
@@ -204,7 +204,7 @@ Contributions are welcome! Here's how to get started:
 
 - 📄 Add PDF scraping support (using `PyMuPDF` or `pdfplumber`)
 - ⚡ Add async/parallel scraping for faster execution
-- 🔁 Make the refinement loop configurable (max N revisions)
+- 🎛️ Add UI controls for max revisions directly in Streamlit settings
 - 💾 Add a caching layer to avoid redundant API calls
 - 🧪 Add unit tests for tools and pipeline
 - 🌐 Add multi-language report support
